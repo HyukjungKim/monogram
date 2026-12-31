@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>노노그램</title>
-<meta name="claude:search" content="숫자를 보고 칸을 칠하면 숨은 그림이 나타나는 노노그램(네모네모로직, 피크로스) 퍼즐 게임. 쉬움 5×5부터 고수 20×20까지 네 난이도, 24개 퍼즐이 있다. 분홍 바탕에 픽셀 그림이 걸린 화면에서 칸을 칠하고, ✕ 표시, 힌트, 되돌리기를 쓴다. Nonogram, Picross, griddler puzzle.">
+<meta name="claude:search" content="숫자를 보고 칸을 칠하면 숨은 그림이 나타나는 노노그램(네모네모로직, 피크로스) 퍼즐 게임. 쉬움 5×5부터 고수 20×20까지 네 난이도, 500개 퍼즐이 있다. 분홍 바탕에 픽셀 그림이 걸린 화면에서 칸을 칠하고, ✕ 표시, 힌트, 되돌리기를 쓴다. Nonogram, Picross, griddler puzzle.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -23,7 +23,14 @@
     </div>
     <div id="demo" aria-label="완성된 왕관 퍼즐 예시"></div>
   </header>
-  <div id="levels"></div>
+  <div id="tabs" role="group" aria-label="난이도"></div>
+  <div id="bar">
+    <p id="count"></p>
+    <label><input type="checkbox" id="todo"> 안 푼 퍼즐만</label>
+    <button id="random">아무거나 풀기</button>
+  </div>
+  <div id="list"></div>
+  <footer>일부 그림은 Microsoft Fluent Emoji(MIT 라이선스)를 격자에 맞게 바꾼 것입니다.</footer>
 </main>
 
 <main id="play" hidden>
@@ -55,6 +62,7 @@
     <button id="again">다시 풀기</button>
   </div>
 </main>
+<script src="puzzles-more.js"></script>
 <script src="puzzles.js"></script>
 <script src="logic.js"></script>
 <script src="game.js"></script>

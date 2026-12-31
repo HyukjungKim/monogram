@@ -4,6 +4,9 @@
 //   .     = 빈칸 (배경색 bg)
 // mirror: 'even' 은 왼쪽 절반만 적은 좌우 대칭, 'odd' 는 가운데 열까지 적은 좌우 대칭.
 // 추가/수정한 뒤에는 `node test.js` 로 정답이 하나뿐인지 확인할 것.
+// 분량이 많은 나머지 퍼즐은 puzzles-more.js 에 있고, 각 난이도 뒤에 이어 붙인다.
+const EXTRA = typeof module !== 'undefined' ? require('./puzzles-more.js').MORE : MORE;
+
 const COLORS = {
   k: '#2d2438', w: '#ffffff', r: '#e5383b', p: '#ff9eb5', o: '#f5852a', y: '#ffd13b',
   g: '#3fa34d', b: '#2f6fde', s: '#8fd3f4', n: '#8a5232', t: '#e9c08f', v: '#8457d6', e: '#a9b1c0',
@@ -17,6 +20,30 @@ const LEVELS = [
     { name: '우산', bg: '#cfe0f5', rows: ['.vvv.', 'vvvvv', '..k..', '..k..', '.kk..'] },
     { name: '오리', bg: '#aee3f5', rows: ['.yy..', 'oky..', '.yyyy', '.yyyy', '..o..'] },
     { name: '음표', bg: '#ffe89a', rows: ['.kkkk', '.k..k', '.k..k', 'kk.kk', 'kk.kk'] },
+    { name: '나무', bg: '#bfe6fa', rows: ['..g..', '.ggg.', 'ggggg', '..n..', '..n..'] },
+    { name: '머그컵', bg: '#ffe89a', rows: ['bbb..', 'bbbbb', 'bbb.b', 'bbbbb', 'bbb..'] },
+    { name: '금붕어', bg: '#bfe6fa', rows: ['.oo..', 'oKo.o', 'ooooo', 'ooo.o', '.oo..'] },
+    { name: '화살표', bg: '#ffe1e8', rows: ['..b..', '..bb.', 'bbbbb', '..bb.', '..b..'] },
+    { name: '나비넥타이', bg: '#ffe89a', rows: ['r...r', 'rr.rr', 'rrkrr', 'rr.rr', 'r...r'] },
+    { name: '번개', bg: '#34407c', rows: ['..yy.', '.yy..', 'yyyy.', '..yy.', '.yy..'] },
+    { name: '스탠드', bg: '#d9d0f5', rows: ['.yyy.', 'yyyyy', '..k..', '..k..', '.kkk.'] },
+    { name: '문', bg: '#ffdca8', rows: ['nnnnn', 'ntttn', 'nttKn', 'ntttn', 'ntttn'] },
+    { name: '편지', bg: '#8fc7e8', rows: ['wwwww', 'wRwRw', 'wwRww', 'wwwww', 'wwwww'] },
+    { name: '멍멍이', bg: '#bfe6fa', rows: ['n...n', 'nnnnn', 'nKnKn', 'nnknn', '.nnn.'] },
+    { name: '꼬마 괴물', bg: '#ffe89a', rows: ['v...v', '.vvv.', 'vvWvv', 'vvvvv', 'v.v.v'] },
+    { name: '전구', bg: '#34407c', rows: ['.yyy.', 'yywyy', 'yyyyy', '.yyy.', '..e..'] },
+    { name: '작은 배', bg: '#bfe6fa', rows: ['..r..', '..rr.', '..k..', 'nnnnn', '.nnn.'] },
+    { name: '양초', bg: '#5b6fb5', rows: ['..o..', '..y..', '.www.', '.www.', '.www.'] },
+    { name: '깃발', bg: '#bfe6fa', rows: ['krrr.', 'krrrr', 'krrr.', 'k....', 'k....'] },
+    { name: '숫자 7', bg: '#ffe89a', rows: ['bbbbb', '...bb', '..bb.', '.bb..', '.bb..'] },
+    { name: '숫자 4', bg: '#cdeac0', rows: ['r..r.', 'r..r.', 'rrrrr', '...r.', '...r.'] },
+    { name: '물음표', bg: '#d9d0f5', rows: ['.vvv.', 'vv.vv', '..vv.', '.....', '..v..'] },
+    { name: '계단', bg: '#bfe6fa', rows: ['t....', 'tt...', 'ttt..', 'tttt.', 'ttttt'] },
+    { name: '탑', bg: '#ffdca8', rows: ['e.e.e', 'eeeee', '.eKe.', '.eee.', 'eeeee'] },
+    { name: '꽃', bg: '#cdeac0', rows: ['.ppp.', 'ppYpp', '.ppp.', '..g..', '.gg..'] },
+    { name: '화분', bg: '#bfe6fa', rows: ['g.g.g', '.ggg.', '..g..', 'ooooo', '.ooo.'] },
+    { name: '안경', bg: '#ffe1e8', rows: ['k...k', 'kkkkk', 'kSkSk', 'kkkkk', '.....'] },
+    { name: '스마일', bg: '#8457d6', rows: ['.yyy.', 'yKyKy', 'yyyyy', 'yKKKy', '.yyy.'] },
   ] },
   { id: 'normal', name: '보통', size: 10, puzzles: [
     { name: '고양이', bg: '#bfe3d0', mirror: 'even', rows: [
@@ -86,6 +113,8 @@ const LEVELS = [
   ] },
 ];
 
+for (const level of LEVELS) level.puzzles.push(...(EXTRA[level.id] || []));
+
 for (const level of LEVELS) level.puzzles.forEach((p, i) => {
   p.id = `${level.id}-${i + 1}`;
   p.no = i + 1;
@@ -93,8 +122,12 @@ for (const level of LEVELS) level.puzzles.forEach((p, i) => {
   p.size = level.size;
   if (p.mirror) p.rows = p.rows.map(r =>
     r + [...(p.mirror === 'odd' ? r.slice(0, -1) : r)].reverse().join(''));
-  p.solution = [...p.rows.join('')].map(ch => ch >= 'a' && ch <= 'z');
-  p.colorAt = i => COLORS[p.rows.join('')[i].toLowerCase()] || p.bg;
+  const flat = p.rows.join('');
+  p.solution = [...flat].map(ch => ch >= 'a' && ch <= 'z');
+  p.colorAt = i => {
+    const ch = flat[i].toLowerCase();
+    return ch === '.' ? p.bg : p.pal ? p.pal[ch.charCodeAt(0) - 97] : COLORS[ch];
+  };
 });
 
 if (typeof module !== 'undefined') module.exports = { LEVELS, COLORS };

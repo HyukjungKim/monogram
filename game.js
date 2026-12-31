@@ -4,29 +4,50 @@ const all = LEVELS.flatMap(l => l.puzzles);
 const KEY = 'nonogram-v1';
 
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
-let save = { done: {}, play: {}, auto: true, last: null };
+let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-const picture = p => `<svg viewBox="0 0 ${p.size} ${p.size}" shape-rendering="crispEdges" aria-hidden="true">` +
-  p.solution.map((_, i) => `<rect x="${i % p.size}" y="${Math.floor(i / p.size)}" width="1.02" height="1.02" fill="${p.colorAt(i)}"/>`).join('') + '</svg>';
 
-// ---------- 목록 ----------
+// ---------- 목록: 퍼즐이 많아서 고른 난이도만 그림 ----------
+const solved = p => p.id in save.done;
+const levelOf = id => LEVELS.find(l => l.id === id) || LEVELS[0];
+
+function paintPicture(cv, p) {
+  cv.width = cv.height = p.size;
+  const g = cv.getContext('2d');
+  for (let i = 0; i < p.size * p.size; i++) {
+    g.fillStyle = p.colorAt(i);
+    g.fillRect(i % p.size, Math.floor(i / p.size), 1, 1);
+  }
+}
+
 function drawHome() {
   const last = all.find(p => p.id === save.last && save.play[p.id]);
-  const target = last || all.find(p => !(p.id in save.done)) || all[0];
+  const level = levelOf(save.level);
+  const target = last || level.puzzles.find(p => !solved(p)) || level.puzzles[0];
   $('resume').textContent = last ? `이어서 풀기: ${last.level.name} ${last.no}번` : `${target.level.name} ${target.no}번 풀기`;
   $('resume').onclick = () => { location.hash = target.id; };
-  $('levels').innerHTML = LEVELS.map(l => `<section><h2>${l.name}<small>${l.size}×${l.size}, ${
-    l.puzzles.filter(p => p.id in save.done).length}/${l.puzzles.length} 완성</small></h2><div class="list">${
-    l.puzzles.map(p => {
-      const done = p.id in save.done;
-      const note = save.play[p.id] ? '푸는 중' : done ? clock(save.done[p.id]) : `${p.no}번`;
-      return `<a href="#${p.id}" aria-label="${l.name} ${p.no}번${done ? ' ' + p.name + ' 완성' : ''}"><div class="pic">${
-        done ? picture(p) : '?'}</div>${done ? p.name + '<br>' : ''}${note}</a>`;
-    }).join('')}</div></section>`).join('');
+  $('tabs').innerHTML = LEVELS.map(l => `<button id="tab-${l.id}" aria-pressed="${l === level}">${l.name}<small>${l.size}×${l.size}</small></button>`).join('');
+  for (const l of LEVELS) $('tab-' + l.id).onclick = () => { save.level = l.id; store(); drawHome(); $('tab-' + l.id).focus({ preventScroll: true }); };
+  $('count').textContent = `${level.name} ${level.puzzles.filter(solved).length}/${level.puzzles.length} 완성, 전체 ${all.filter(solved).length}/${all.length}`;
+  $('todo').checked = save.todo;
+  const shown = level.puzzles.filter(p => !save.todo || !solved(p));
+  $('list').innerHTML = shown.map(p => {
+    const done = solved(p), playing = p.id in save.play;
+    const note = playing ? `${p.no}번 푸는 중` : done ? clock(save.done[p.id]) : `${p.no}번`;
+    return `<a href="#${p.id}" id="p-${p.id}" aria-label="${level.name} ${p.no}번${done ? ` ${p.name} 완성` : playing ? ' 푸는 중' : ''}"><div class="pic">${
+      done ? '<canvas></canvas>' : '?'}</div>${done ? p.name + '<br>' : ''}${note}</a>`;
+  }).join('') || '<p>이 난이도는 모두 풀었어요.</p>';
+  for (const p of shown) if (solved(p)) paintPicture($('p-' + p.id).querySelector('canvas'), p);
 }
+$('todo').onchange = e => { save.todo = e.target.checked; store(); drawHome(); };
+$('random').onclick = () => {
+  const level = levelOf(save.level), left = level.puzzles.filter(p => !solved(p));
+  const from = left.length ? left : level.puzzles;
+  location.hash = from[Math.floor(Math.random() * from.length)].id;
+};
 
 { // 첫 화면의 예시 퍼즐
   const rows = ['y.y.y', 'y.y.y', 'yyyyy', 'yryby', 'yyyyy'];
@@ -48,6 +69,7 @@ function open(p) {
   cells = s ? [...s.c].map(Number) : Array(n * n).fill(0);
   secs = s ? s.t : 0;
   save.last = p.id;
+  save.level = p.level.id;
   $('title').textContent = `${p.level.name} ${p.no}번`;
   $('time').textContent = clock(secs);
   $('won').hidden = true; $('tools').hidden = false;
@@ -302,8 +324,12 @@ function route() {
   if (!stroke) persist();
   const p = all.find(p => p.id === location.hash.slice(1));
   $('home').hidden = !!p; $('play').hidden = !p;
-  if (p) open(p); else { P = null; drawHome(); }
+  const from = P;
+  P = null;
+  if (p) open(p); else drawHome();
   scrollTo(0, 0);
+  // 풀던 퍼즐에서 돌아오면 목록의 그 자리로
+  if (!p && from) $('p-' + from.id)?.scrollIntoView({ block: 'center' });
 }
 addEventListener('hashchange', route);
 addEventListener('resize', layout);
