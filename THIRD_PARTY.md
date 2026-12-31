@@ -25,3 +25,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## 효과음 (위키미디어 공용)
+
+`sounds.js` 의 소리는 아래 녹음에서 짧게 잘라 크기를 조절한 것입니다. 모두 퍼블릭 도메인 또는 CC0 입니다.
+
+| 쓰임 | 원본 | 저작자 | 라이선스 |
+|---|---|---|---|
+| 칸 칠하기, 줄 완성, 힌트, 퍼즐 완성 | [Hitting wooden pole](https://commons.wikimedia.org/wiki/File:Hitting_wooden_pole.ogg) | stephan (pdsounds.org) | 퍼블릭 도메인 |
+| ✕ 표시 | [Pencil scratchings](https://commons.wikimedia.org/wiki/File:Pencil_scratchings.ogg) | gypsygirl (pdsounds.org) | 퍼블릭 도메인 |
+| 버튼 | [Mechanical tack](https://commons.wikimedia.org/wiki/File:Mechanical_tack.ogg) | stephan (pdsounds.org) | 퍼블릭 도메인 |
+| 틀린 칸 | [Erro efeito sonoro retrô](https://commons.wikimedia.org/wiki/File:Erro_efeito_sonoro_retr%C3%B4.oga) | Rafaeljuliani | CC0 1.0 |

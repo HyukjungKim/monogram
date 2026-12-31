@@ -4,9 +4,56 @@ const all = LEVELS.flatMap(l => l.puzzles);
 const KEY = 'nonogram-v1';
 
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
-let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false };
+let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
+
+// ---------- 소리 ----------
+const Sound = {
+  ctx: null, buf: {}, last: 0,
+  init() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    for (const [k, b64] of Object.entries(SOUNDS)) {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      this.ctx.decodeAudioData(bytes.buffer, b => { this.buf[k] = b; }, () => {});
+    }
+    // 브라우저는 사용자가 누르기 전에는 소리를 막으므로 누를 때마다 깨움
+    for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => {
+      if (save.sound && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    }, true);
+  },
+  play(name, { rate = 1, vol = 1, at = 0 } = {}) {
+    if (!save.sound || !this.buf[name]) return;
+    const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+    src.buffer = this.buf[name];
+    src.playbackRate.value = rate;
+    gain.gain.value = vol;
+    src.connect(gain).connect(this.ctx.destination);
+    src.start(this.ctx.currentTime + at);
+  },
+  // 음높이 323Hz 인 나무 소리를 빠르게 재생해 실로폰 음처럼 씀
+  tune(notes, gap, vol) { notes.forEach((hz, i) => this.play('note', { rate: hz / 323, vol, at: i * gap })); },
+  // 칸을 칠하거나(1) 표시하거나(2) 지울 때(0). 끌수록 음이 조금씩 올라감
+  cell(value, step = 0) {
+    const now = performance.now();
+    if (now - this.last < 35) return;
+    this.last = now;
+    if (value === 2) this.play('scratch', { rate: .95 + Math.random() * .15, vol: .7 });
+    else if (value === 1) this.play('tap', { rate: 1 + Math.min(step, 14) * .05, vol: .7 });
+    else this.play('tap', { rate: .7, vol: .45 });
+  },
+  line() { this.tune([784, 1047], .08, .35); },
+  hint() { this.tune([659], 0, .5); },
+  good() { this.tune([659, 784], .1, .4); },
+  wrong() { this.play('wrong', { vol: .5 }); },
+  win() { this.tune([523, 659, 784, 1047, 784, 1047], .13, .6); },
+};
+Sound.init();
+document.addEventListener('click', e => {
+  if (e.target.closest('button:not(#hint):not(#check), a, input')) Sound.play('click', { vol: .6 });
+});
 
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -116,7 +163,7 @@ function layout() {
   b.gridTemplateRows = `${top(s)}px repeat(${n},${s}px)`;
 }
 
-const lineOk = l => Logic.runs(Logic.lineCells(n, l).map(i => cells[i])).join() === clues[l].join();
+const lineOk = (l, state = cells) => Logic.runs(Logic.lineCells(n, l).map(i => state[i])).join() === clues[l].join();
 
 function paintAll() {
   els.forEach((e, i) => {
@@ -152,12 +199,14 @@ function persist() {
 // 한 번의 조작을 확정: 자동 ✕, 되돌리기 기록, 완성 확인
 function commit(before, touched) {
   if (before.every((c, i) => c === cells[i])) return;
+  const lines = new Set([...touched].flatMap(i => [Math.floor(i / n), n + i % n]));
+  const finished = [...lines].some(l => lineOk(l) && !lineOk(l, before));
   if (save.auto) {
-    const lines = new Set([...touched].flatMap(i => [Math.floor(i / n), n + i % n]));
     for (const l of lines) if (lineOk(l)) for (const i of Logic.lineCells(n, l)) if (!cells[i]) cells[i] = 2;
   }
   undo.push(before); redo = [];
   after();
+  if (finished && !won) Sound.line();
 }
 function after() {
   if (clues.every((_, l) => lineOk(l))) return win();
@@ -172,6 +221,7 @@ function win() {
   store(); clearMarks(); paintAll(); setTool(1);
   if (big) { big = false; layout(); }
   $('board').classList.add('done');
+  Sound.win();
   $('tools').hidden = true; $('won').hidden = false; say('');
   $('won-name').textContent = P.name;
   $('won-text').textContent = `${clock(secs)} 만에 완성했어요.` + (first ? '' : secs < best ? ' 최고 기록이에요!' : ` 최고 기록 ${clock(best)}`);
@@ -200,7 +250,10 @@ $('board').addEventListener('pointerdown', e => {
 });
 function apply(i) {
   // 시작 칸과 같은 상태인 칸만 바꿔서, 이미 표시한 칸을 실수로 덮지 않게 함
-  if (stroke.before[i] === stroke.base) { cells[i] = stroke.value; stroke.touched.add(i); }
+  if (stroke.before[i] === stroke.base) {
+    if (cells[i] !== stroke.value) Sound.cell(stroke.value, stroke.touched.size);
+    cells[i] = stroke.value; stroke.touched.add(i);
+  }
   cur = i;
   paintAll();
 }
@@ -241,6 +294,7 @@ $('board').addEventListener('keydown', e => {
     const want = k === ' ' || k === 'enter' ? 1 : 2, before = [...cells];
     clearMarks(); say('');
     cells[cur] = cells[cur] === want ? 0 : want;
+    Sound.cell(cells[cur]);
     commit(before, new Set([cur]));
   } else return;
   e.preventDefault();
@@ -282,6 +336,7 @@ function hint() {
     i = best.i;
     text = `${best.l < n ? `가로 ${best.l + 1}번째` : `세로 ${best.l - n + 1}번째`} 줄 숫자를 보면 이 칸은 ${P.solution[i] ? '칠하는 칸' : '빈칸'}이에요.`;
   }
+  if (bad.length) Sound.wrong(); else Sound.hint();
   cells[i] = P.solution[i] ? 1 : 2;
   cur = i;
   say(text);
@@ -297,6 +352,7 @@ $('check').onclick = () => {
   clearMarks();
   const bad = wrong();
   bad.forEach(i => els[i].classList.add('bad'));
+  if (bad.length) Sound.wrong(); else Sound.good();
   say(bad.length ? `틀린 칸이 ${bad.length}개 있어요.` : '지금까지 틀린 칸이 없어요.');
 };
 $('zoom').onclick = () => { big = !big; layout(); if (big && cur >= 0) els[cur].scrollIntoView({ block: 'center', inline: 'center' }); };
@@ -308,6 +364,10 @@ $('reset').onclick = () => {
   say('모두 지웠어요. 되돌리기로 복구할 수 있어요.');
 };
 $('again').onclick = () => open(P);
+for (const box of [$('sound'), $('sound-home')]) {
+  box.checked = save.sound;
+  box.onchange = () => { save.sound = $('sound').checked = $('sound-home').checked = box.checked; store(); };
+}
 $('auto').checked = save.auto;
 $('auto').onchange = e => { save.auto = e.target.checked; store(); };
 document.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => setTool(+b.dataset.tool); });
