@@ -3,16 +3,22 @@ const $ = id => document.getElementById(id);
 const all = LEVELS.flatMap(l => l.puzzles);
 const KEY = 'nonogram-v1';
 
+// 한 퍼즐에서 한 행동 (트로피 조건용). old: 이 기록이 생기기 전에 시작한 퍼즐
+const newRun = () => ({ hint: 0, hintX: 0, check: 0, wrong: 0, undo: 0, reset: 0, stroke: 0, x: 0, nap: 0, random: 0 });
+
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
-let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true };
+let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true, trophies: {}, stats: { wins: {}, random: 0, day: '', today: 0, streak: 0, best: 0 } };
 try {
   const raw = JSON.parse(localStorage.getItem(KEY)) || {};
-  save = { ...save, ...raw, done: {}, play: {} };
+  const num = v => Number.isFinite(v) ? v : 0, S = raw.stats || {};
+  save = { ...save, ...raw, done: {}, play: {}, trophies: {}, stats: { wins: {}, random: num(S.random), day: String(S.day || ''), today: num(S.today), streak: num(S.streak), best: num(S.best) } };
+  for (const t of TROPHIES) if (typeof raw.trophies?.[t.id] === 'string') save.trophies[t.id] = raw.trophies[t.id];
   // 형식이 맞는 기록만 받아들임. 일부가 깨져도 게임은 열려야 함
   for (const p of all) {
     const d = raw.done?.[p.id], s = raw.play?.[p.id];
     if (Number.isFinite(d)) save.done[p.id] = d;
-    if (s && typeof s.c === 'string' && s.c.length === p.size ** 2 && /^[012]+$/.test(s.c)) save.play[p.id] = { c: s.c, t: Number.isFinite(s.t) ? s.t : 0 };
+    if (Number.isFinite(S.wins?.[p.id])) save.stats.wins[p.id] = S.wins[p.id];
+    if (s && typeof s.c === 'string' && s.c.length === p.size ** 2 && /^[012]+$/.test(s.c)) save.play[p.id] = { c: s.c, t: num(s.t), r: s.r && typeof s.r === 'object' ? { ...newRun(), ...s.r } : { ...newRun(), old: 1 } };
   }
 } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
@@ -58,6 +64,14 @@ const Sound = {
   good() { this.tune([659, 784], .1, .4); },
   wrong() { this.play('wrong', { vol: .5 }); },
   win() { this.tune([523, 659, 784, 1047, 784, 1047], .13, .6); },
+  // 트로피 분위기마다 다른 소리
+  prize(mood) {
+    if (mood === 'cute') this.tune([1047, 1319, 1047, 1568], .1, .45);
+    else if (mood === 'scary') { this.tune([165, 156, 165, 117], .28, .9); this.tune([233, 220, 233, 165], .28, .5); }
+    else if (mood === 'funny') { this.play('wrong', { rate: 1.6, vol: .3 }); this.tune([392, 784, 330, 988], .13, .5); }
+    else if (mood === 'grand') for (const k of [1, 1.26, 1.5]) this.tune([392 * k, 392 * k, 523 * k, 659 * k], .2, .35);
+    else this.tune([523, 740, 523, 740, 1047], .12, .45);
+  },
 };
 Sound.init();
 document.addEventListener('click', e => {
@@ -85,6 +99,8 @@ function drawHome() {
   const target = last || level.puzzles.find(p => !solved(p)) || level.puzzles[0];
   $('resume').textContent = last ? `이어서 풀기: ${last.level.name} ${last.no}번` : `${target.level.name} ${target.no}번 풀기`;
   $('resume').onclick = () => { location.hash = target.id; };
+  const latest = TROPHIES.filter(t => save.trophies[t.id]).sort((a, b) => save.trophies[a.id] < save.trophies[b.id] ? 1 : -1)[0];
+  $('to-room').innerHTML = `<img src="${art(latest || TROPHIES[0])}" alt="">트로피 방 ${Object.keys(save.trophies).length}/${TROPHIES.length}`;
   $('tabs').innerHTML = LEVELS.map(l => `<button id="tab-${l.id}" aria-pressed="${l === level}">${l.name}<small>${l.size}×${l.size}</small></button>`).join('');
   for (const l of LEVELS) $('tab-' + l.id).onclick = () => { save.level = l.id; store(); drawHome(); $('tab-' + l.id).focus({ preventScroll: true }); };
   $('count').textContent = `${level.name} ${level.puzzles.filter(solved).length}/${level.puzzles.length} 완성, 전체 ${all.filter(solved).length}/${all.length}`;
@@ -102,6 +118,7 @@ $('todo').onchange = e => { save.todo = e.target.checked; store(); drawHome(); }
 $('random').onclick = () => {
   const level = levelOf(save.level), left = level.puzzles.filter(p => !solved(p));
   const from = left.length ? left : level.puzzles;
+  fromRandom = true;
   location.hash = from[Math.floor(Math.random() * from.length)].id;
 };
 
@@ -118,6 +135,7 @@ $('random').onclick = () => {
 const WIDE = matchMedia('(orientation:landscape) and (min-width:640px)'), TOUCH = matchMedia('(pointer:coarse)');
 // autoX: 완성한 줄의 빈칸에 보여 줄 ✕. cells 에 저장하지 않으므로 칠을 지우면 함께 사라짐
 let P = null, n = 0, clues = [], cells = [], autoX = [], els = [], clueEls = [];
+let run = newRun(), lastInput = 0, fromRandom = false;
 let undo = [], redo = [], secs = 0, won = false, tool = 1, big = null, cur = -1, stroke = null;
 
 // 이미 푼 퍼즐은 완성 그림을 보여 주고, replay 면 빈 판에서 다시 시작
@@ -127,6 +145,10 @@ function open(p, replay = false) {
   const s = save.play[p.id];
   cells = s ? [...s.c].map(Number) : Array(n * n).fill(0);
   secs = s ? s.t : 0;
+  run = s ? { ...s.r } : newRun();
+  if (fromRandom && !s) run.random = 1;
+  fromRandom = false;
+  lastInput = Date.now();
   save.last = p.id;
   save.level = p.level.id;
   $('title').textContent = `${p.level.name} ${p.no}번`;
@@ -256,7 +278,7 @@ function setTool(t) {
 
 function persist() {
   if (!P || won) return;
-  if (cells.some(Boolean)) save.play[P.id] = { c: cells.join(''), t: secs };
+  if (cells.some(Boolean)) save.play[P.id] = { c: cells.join(''), t: secs, r: run };
   else delete save.play[P.id];
   store();
 }
@@ -286,6 +308,11 @@ function win() {
   layout();
   Sound.win();
   say('');
+  const date = new Date();
+  run.x = cells.filter(c => c === 2).length - run.hintX;
+  Trophy.record(save.stats, P, date, run.random, !first);
+  giveTrophies({ p: P, secs, run, date, muted: !save.sound }, 1300);
+  store();
   $('won-text').textContent = `${clock(secs)} 만에 완성했어요.` + (first ? '' : secs < best ? ' 최고 기록이에요!' : ` 최고 기록 ${clock(best)}`);
   $('won').scrollIntoView({ block: 'nearest' });
 }
@@ -368,6 +395,7 @@ function endStroke(e) {
   if (!stroke || e.pointerId !== stroke.id) return;
   const s = stroke;
   stroke = null;
+  if (s.value === 1) run.stroke = Math.max(run.stroke, s.count);
   commit(s.before, s.touched);
 }
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, endStroke);
@@ -412,6 +440,7 @@ document.addEventListener('keydown', e => {
 function travel(forward) {
   const from = forward ? redo : undo, to = forward ? undo : redo;
   if (!from.length) return;
+  if (!forward) run.undo++;
   to.push(cells); cells = from.pop();
   clearMarks(); say(''); after();
 }
@@ -420,6 +449,7 @@ const wrong = () => cells.flatMap((c, i) => c && (c === 1) !== P.solution[i] ? [
 // 틀린 칸이 있으면 그것부터, 없으면 지금 논리적으로 알 수 있는 칸 하나를 알려 줌
 function hint() {
   clearMarks();
+  run.hint++;
   const before = [...cells], bad = wrong();
   let i, text;
   if (bad.length) {
@@ -442,6 +472,7 @@ function hint() {
   }
   if (bad.length) Sound.wrong(); else Sound.hint();
   cells[i] = P.solution[i] ? 1 : 2;
+  if (cells[i] === 2) run.hintX++;
   cur = i;
   say(text);
   els[i].classList.add('tip');
@@ -455,6 +486,10 @@ $('hint').onclick = hint;
 $('check').onclick = () => {
   clearMarks();
   const bad = wrong();
+  run.check++;
+  run.wrong = Math.max(run.wrong, bad.length);
+  giveTrophies(null, 700);
+  persist();
   bad.forEach(i => els[i].classList.add('bad'));
   if (bad.length) Sound.wrong(); else Sound.good();
   say(bad.length ? `틀린 칸이 ${bad.length}개 있어요.` : '지금까지 틀린 칸이 없어요.');
@@ -464,6 +499,7 @@ $('reset').onclick = () => {
   if (!cells.some(Boolean)) return;
   clearMarks(); undo.push(cells); redo = [];
   cells = Array(n * n).fill(0);
+  run.reset++;
   after();
   say('모두 지웠어요. 되돌리기로 복구할 수 있어요.');
 };
@@ -476,9 +512,70 @@ $('auto').checked = save.auto;
 $('auto').onchange = e => { save.auto = e.target.checked; store(); markAuto(); paintAll(); };
 document.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => setTool(+b.dataset.tool); });
 
+// ---------- 트로피 ----------
+const art = t => 'data:image/png;base64,' + TROPHY_ART[t.id];
+function situation(w) {
+  return {
+    done: name => all.some(p => p.name === name && solved(p)),
+    total: all.filter(solved).length, all: all.length,
+    level: id => { const l = levelOf(id); return [l.puzzles.filter(solved).length, l.puzzles.length]; },
+    thirteen: LEVELS.filter(l => solved(l.puzzles[12])).length,
+    stats: save.stats, trophies: save.trophies, win: w, run: P && !won ? run : null,
+  };
+}
+const queue = [];
+function giveTrophies(w, wait) {
+  const fresh = Trophy.award(situation(w), Trophy.day(new Date()));
+  if (!fresh.length) return;
+  store();
+  queue.push(...fresh);
+  setTimeout(nextPrize, wait);
+}
+function nextPrize() {
+  if ($('prize').open || !queue.length) return;
+  if (stroke) return setTimeout(nextPrize, 300); // 칠하는 중에는 끼어들지 않기
+  const t = queue.shift();
+  showPrize(t, true);
+  Sound.prize(t.mood);
+}
+function showPrize(t, fresh) {
+  const day = save.trophies[t.id], d = $('prize');
+  d.className = `${t.mood}${day ? '' : ' no'}${fresh ? ' new' : ''}`;
+  $('prize-top').textContent = fresh ? '새 트로피를 받았어요!' : day ? `${MOODS[t.mood]} 트로피` : '아직 못 받은 트로피';
+  $('prize-art').src = art(t);
+  $('prize-name').textContent = t.name;
+  $('prize-text').textContent = day ? t.why : t.hint;
+  const [now, goal] = !day && t.count ? t.count(situation(null)) : [0, 0];
+  $('prize-bar').hidden = goal < 2;
+  $('prize-bar').max = goal || 1; $('prize-bar').value = now;
+  $('prize-sub').textContent = day ? day.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1년 $2월 $3일에 받음') : goal > 1 ? `${Math.min(now, goal)} / ${goal}` : '';
+  $('prize-ok').textContent = fresh && queue.length ? `다음 트로피 (${queue.length})` : '닫기';
+  $('prize-room').hidden = !fresh;
+  d.showModal();
+}
+$('prize-ok').onclick = () => $('prize').close();
+$('prize-room').onclick = () => { queue.length = 0; $('prize').close(); location.hash = 'trophies'; };
+$('prize').addEventListener('close', () => setTimeout(nextPrize, 150));
+$('prize').addEventListener('click', e => { if (e.target === $('prize')) $('prize').close(); });
+
+function drawRoom() {
+  $('room-count').textContent = `${Object.keys(save.trophies).length}/${TROPHIES.length}`;
+  $('shelf').innerHTML = TROPHIES.map(t => `<button id="tr-${t.id}" class="${save.trophies[t.id] ? '' : 'no'}"><img src="${art(t)}" alt=""><i></i><span>${t.name}</span></button>`).join('');
+  for (const t of TROPHIES) {
+    $('tr-' + t.id).setAttribute('aria-label', `${t.name}, ${save.trophies[t.id] ? '받음' : '아직 못 받음'}`);
+    $('tr-' + t.id).onclick = () => showPrize(t, false);
+  }
+}
+// 5분 넘게 손을 놓았다가 돌아왔는지
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => {
+  const now = Date.now();
+  if (P && !won && now - lastInput >= 300000) run.nap = 1;
+  lastInput = now;
+}, true);
+
 // ---------- 시간과 화면 전환 ----------
 setInterval(() => {
-  if (!P || won || document.hidden) return;
+  if (!P || won || document.hidden || $('prize').open) return;
   $('time').textContent = clock(++secs);
   if (secs % 5 === 0 && !stroke) persist();
 }, 1000);
@@ -487,15 +584,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && !st
 function route() {
   if (!stroke) persist();
   const p = all.find(p => p.id === location.hash.slice(1));
-  $('home').hidden = !!p; $('play').hidden = !p;
+  const room = location.hash === '#trophies';
+  $('home').hidden = !!p || room; $('play').hidden = !p; $('room').hidden = !room;
   const from = P;
   P = null;
-  if (p) open(p); else drawHome();
+  if (p) open(p); else if (room) drawRoom(); else drawHome();
   scrollTo(0, 0);
   // 풀던 퍼즐에서 돌아오면 목록의 그 자리로
-  if (!p && from) $('p-' + from.id)?.scrollIntoView({ block: 'center' });
+  if (!p && !room && from) $('p-' + from.id)?.scrollIntoView({ block: 'center' });
 }
 addEventListener('hashchange', route);
+// 트로피가 생기기 전에 쌓은 기록도 인정
+giveTrophies(null, 600);
 addEventListener('resize', () => { layout(); drawMap(); });
 route();
 }

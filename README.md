@@ -14,6 +14,10 @@
 - 마우스: 클릭/드래그로 칠하기, 오른쪽 버튼으로 ✕
 - 키보드: 화살표 이동, 스페이스 칠하기, X 비움 표시, Ctrl+Z 되돌리기
 
+## 트로피
+
+36개를 각각 다른 사유로 받습니다. 이름과 조건은 `trophies.js`, 그림 원본은 `tools/trophy-art.js` 에 있습니다. 그림을 고치면 `node tools/trophy-art.js` (Playwright 필요) 로 `trophies-art.js` 를 다시 만듭니다. 받은 기록은 트로피 id 로 저장되므로 id 는 바꾸지 마세요.
+
 ## 퍼즐 추가
 
 `puzzles.js` 의 해당 난이도 또는 `puzzles-more.js` 목록 **끝에** 글자로 그림을 적고 `node test.js` 를 실행하세요. 모든 퍼즐이 추측 없이 풀리고 정답이 하나뿐인지 검사합니다.

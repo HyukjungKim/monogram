@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>노노그램</title>
-<meta name="claude:search" content="숫자를 보고 칸을 칠하면 숨은 그림이 나타나는 노노그램(네모네모로직, 피크로스) 퍼즐 게임. 쉬움 5×5부터 고수 20×20까지 네 난이도, 500개 퍼즐이 있다. 분홍 바탕에 픽셀 그림이 걸린 화면에서 칸을 칠하고, ✕ 표시, 힌트, 되돌리기를 쓰고 효과음이 난다. Nonogram, Picross, griddler puzzle.">
+<meta name="claude:search" content="숫자를 보고 칸을 칠하면 숨은 그림이 나타나는 노노그램(네모네모로직, 피크로스) 퍼즐 게임. 쉬움 5×5부터 고수 20×20까지 네 난이도, 500개 퍼즐이 있다. 분홍 바탕에 픽셀 그림이 걸린 화면에서 칸을 칠하고, ✕ 표시, 힌트, 되돌리기를 쓰고 효과음이 난다. 여러 사유로 받는 픽셀 그림 트로피 36개를 트로피 방에 모은다. Nonogram, Picross, griddler puzzle.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -19,7 +19,7 @@
         <li><b>1 1 1</b>이면 한 칸씩 세 번, 사이는 한 칸 이상 띄웁니다.</li>
         <li>빈칸이 확실한 곳은 <b>✕</b>로 표시해 두세요.</li>
       </ul>
-      <button id="resume" class="main"></button>
+      <div class="go"><button id="resume" class="main"></button><a id="to-room" href="#trophies"></a></div>
     </div>
     <div id="demo" aria-label="완성된 왕관 퍼즐 예시"></div>
   </header>
@@ -33,6 +33,21 @@
   <div id="list"></div>
   <footer>일부 그림은 Microsoft Fluent Emoji(MIT 라이선스)를 격자에 맞게 바꾼 것이고, 효과음은 위키미디어 공용의 퍼블릭 도메인 녹음입니다.</footer>
 </main>
+
+<main id="room" hidden>
+  <nav><a href="#home">← 목록</a><h2>트로피 방</h2><span id="room-count"></span></nav>
+  <div id="shelf"></div>
+</main>
+
+<dialog id="prize" aria-labelledby="prize-name">
+  <p id="prize-top"></p>
+  <img id="prize-art" alt="">
+  <h2 id="prize-name"></h2>
+  <p id="prize-text"></p>
+  <progress id="prize-bar"></progress>
+  <p id="prize-sub"></p>
+  <div><button id="prize-ok" class="main">닫기</button><button id="prize-room">트로피 방 가기</button></div>
+</dialog>
 
 <main id="play" hidden>
   <nav>
@@ -74,6 +89,8 @@
 <script src="puzzles.js"></script>
 <script src="logic.js"></script>
 <script src="sounds.js"></script>
+<script src="trophies-art.js"></script>
+<script src="trophies.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

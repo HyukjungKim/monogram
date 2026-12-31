@@ -23,5 +23,13 @@ for (const level of LEVELS) for (const p of level.puzzles) {
   if (errors.length) console.log('실패', p.id, p.name, errors.join(', '));
 }
 for (const l of LEVELS) console.log(l.name, `${l.size}×${l.size}`, `${l.puzzles.length}개`);
+// 트로피: 그림이 있고, 조건에 쓰인 퍼즐이 실제로 있고, 목표 수를 채울 수 있는지
+const { TROPHIES, THEMES } = require('./trophies.js'), { TROPHY_ART } = require('./trophies-art.js');
+const trophyBad = [];
+for (const t of TROPHIES) if (!TROPHY_ART[t.id]) trophyBad.push(`${t.id} 그림 없음`);
+if (new Set(TROPHIES.map(t => t.name)).size !== TROPHIES.length || new Set(TROPHIES.map(t => TROPHY_ART[t.id])).size !== TROPHIES.length) trophyBad.push('이름이나 그림이 겹침');
+for (const [k, list] of Object.entries(THEMES)) for (const n of list) if (!names.has(n)) trophyBad.push(`${k}: ${n} 퍼즐 없음`);
+console.log(`트로피 ${TROPHIES.length}개`, trophyBad.length ? trophyBad.join(', ') : '이상 없음');
+bad += trophyBad.length;
 console.log(`전체 ${LEVELS.reduce((s, l) => s + l.puzzles.length, 0)}개, 실패 ${bad}개`);
 process.exit(bad ? 1 : 0);
