@@ -41,27 +41,33 @@
     <span id="time" aria-label="걸린 시간">0:00</span>
   </nav>
   <div id="wrap"><div id="board" tabindex="0" role="grid" aria-label="퍼즐 판. 화살표로 이동, 스페이스로 칠하기, X로 비움 표시"></div></div>
-  <p id="msg" role="status"></p>
-  <div id="tools">
-    <div class="seg" role="group" aria-label="도구">
-      <button id="t-fill" data-tool="1"><i class="sq"></i>칠하기</button>
-      <button id="t-x" data-tool="2">✕ 표시</button>
-      <button id="t-move" data-tool="0">이동</button>
+  <div id="side">
+    <div id="info"><canvas id="map" hidden aria-hidden="true"></canvas><p id="msg" role="status"></p></div>
+    <div id="tools">
+      <div class="row" role="group" aria-label="도구">
+        <button id="t-fill" data-tool="1"><i class="sq"></i>칠하기</button>
+        <button id="t-x" data-tool="2">✕ 표시</button>
+        <button id="t-move" data-tool="0">이동</button>
+        <button id="zoom">확대</button>
+      </div>
+      <div class="row">
+        <button id="undo">되돌리기</button>
+        <button id="redo">다시</button>
+        <button id="hint">힌트</button>
+        <button id="check">틀린 칸 확인</button>
+      </div>
     </div>
-    <button id="undo">되돌리기</button>
-    <button id="redo">다시</button>
-    <button id="hint">힌트</button>
-    <button id="check">틀린 칸 확인</button>
-    <button id="zoom" aria-pressed="false">크게 보기</button>
-    <button id="reset">처음부터</button>
-    <label><input type="checkbox" id="auto"> 완성한 줄에 자동 ✕</label>
-    <label><input type="checkbox" id="sound"> 소리</label>
-  </div>
-  <div id="won" hidden>
-    <h2 id="won-name"></h2>
-    <p id="won-text"></p>
-    <button id="next" class="main">다음 퍼즐</button>
-    <button id="again">다시 풀기</button>
+    <div id="opts">
+      <label><input type="checkbox" id="auto"> 완성한 줄에 자동 ✕</label>
+      <label><input type="checkbox" id="sound"> 소리</label>
+      <button id="reset">처음부터</button>
+    </div>
+    <div id="won" hidden>
+      <h2 id="won-name"></h2>
+      <p id="won-text"></p>
+      <button id="next" class="main">다음 퍼즐</button>
+      <button id="again">다시 풀기</button>
+    </div>
   </div>
 </main>
 <script src="puzzles-more.js"></script>

@@ -5,7 +5,16 @@ const KEY = 'nonogram-v1';
 
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
 let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true };
-try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+try {
+  const raw = JSON.parse(localStorage.getItem(KEY)) || {};
+  save = { ...save, ...raw, done: {}, play: {} };
+  // 형식이 맞는 기록만 받아들임. 일부가 깨져도 게임은 열려야 함
+  for (const p of all) {
+    const d = raw.done?.[p.id], s = raw.play?.[p.id];
+    if (Number.isFinite(d)) save.done[p.id] = d;
+    if (s && typeof s.c === 'string' && s.c.length === p.size ** 2 && /^[012]+$/.test(s.c)) save.play[p.id] = { c: s.c, t: Number.isFinite(s.t) ? s.t : 0 };
+  }
+} catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 // ---------- 소리 ----------
@@ -106,11 +115,14 @@ $('random').onclick = () => {
 }
 
 // ---------- 게임 ----------
-let P = null, n = 0, clues = [], cells = [], els = [], clueEls = [];
-let undo = [], redo = [], secs = 0, won = false, tool = 1, big = false, cur = -1, stroke = null;
+const WIDE = matchMedia('(orientation:landscape) and (min-width:640px)'), TOUCH = matchMedia('(pointer:coarse)');
+// autoX: 완성한 줄의 빈칸에 보여 줄 ✕. cells 에 저장하지 않으므로 칠을 지우면 함께 사라짐
+let P = null, n = 0, clues = [], cells = [], autoX = [], els = [], clueEls = [];
+let undo = [], redo = [], secs = 0, won = false, tool = 1, big = null, cur = -1, stroke = null;
 
-function open(p) {
-  P = p; n = p.size; won = false; big = false; cur = -1; stroke = null; undo = []; redo = [];
+// 이미 푼 퍼즐은 완성 그림을 보여 주고, replay 면 빈 판에서 다시 시작
+function open(p, replay = false) {
+  P = p; n = p.size; won = false; big = null; cur = -1; stroke = null; undo = []; redo = [];
   clues = Logic.clues(p.solution, n);
   const s = save.play[p.id];
   cells = s ? [...s.c].map(Number) : Array(n * n).fill(0);
@@ -119,9 +131,13 @@ function open(p) {
   save.level = p.level.id;
   $('title').textContent = `${p.level.name} ${p.no}번`;
   $('time').textContent = clock(secs);
-  $('won').hidden = true; $('tools').hidden = false;
+  won = !s && !replay && solved(p);
   say('');
-  build(); setTool(1); layout(); paintAll();
+  build(); setTool(1); showWon(); markAuto(); layout(); paintAll();
+  if (won) {
+    $('won-text').textContent = `최고 기록 ${clock(save.done[p.id])}`;
+    $('time').textContent = '';
+  } else $('board').focus({ preventScroll: true });
 }
 
 function build() {
@@ -139,37 +155,86 @@ function build() {
   clueEls = [...$('board').querySelectorAll('.clue.row'), ...$('board').querySelectorAll('.clue.col')];
 }
 
-// 화면 너비와 높이에 맞춰 칸 크기 계산
+// 화면 너비와 높이에 맞춰 칸 크기 계산. 판과 도구가 한 화면에 들어오게 함
 function layout() {
   if (!P) return;
   const rowLen = Math.max(...clues.slice(0, n).map(c => c.join(' ').length));
   const colLen = Math.max(...clues.slice(n).map(c => c.length));
-  const w = $('play').clientWidth - 2 * parseFloat(getComputedStyle($('play')).paddingLeft);
+  const pad = parseFloat(getComputedStyle($('play')).paddingLeft), wide = WIDE.matches;
+  const room = $('play').clientWidth - 2 * pad;
+  const w = wide ? room - Math.min(300, room * .42) - 24 : room;
   const font = s => Math.max(10, Math.min(20, s * .58));
   const side = s => Math.ceil(rowLen * font(s) * .55 + 16), top = s => Math.ceil(colLen * font(s) * 1.08 + 10);
-  let s = 56;
-  while (s > 11 && (side(s) + s * n > w || top(s) + s * n > Math.max(330, innerHeight * .74))) s--;
-  const small = s < 26;
+  const head = $('wrap').getBoundingClientRect().top + scrollY;
+  const height = () => innerHeight - head - (wide ? 12 : $('info').offsetHeight + $('tools').offsetHeight + (won ? 180 : 38));
+  const biggest = () => {
+    let s = 56;
+    while (s > 12 && (side(s) + s * n > w || top(s) + s * n > height())) s--;
+    return s;
+  };
+  $('t-move').hidden = $('map').hidden = true;
+  let s = biggest();
+  const small = s < 26 && !won;
   $('zoom').hidden = !small;
-  if (!small) big = false;
-  if (big) s = 34;
-  $('zoom').setAttribute('aria-pressed', big);
-  $('t-move').hidden = !big;
-  if (!big && tool === 0) setTool(1);
+  // 손가락으로 누르기 어려운 크기면 처음부터 확대. 직접 고른 적이 있으면 그 선택을 따름
+  if (big === null) big = save.big ?? (TOUCH.matches && s < 18);
+  const on = big && small;
+  if (on) s = 30;
+  $('zoom').textContent = on ? '전체 보기' : '확대';
+  $('t-move').hidden = $('map').hidden = !on;
+  if (!on && tool === 0) setTool(1);
   const b = $('board').style;
   b.setProperty('--s', s + 'px');
   b.setProperty('--cf', font(s) + 'px');
   b.gridTemplateColumns = `${side(s)}px repeat(${n},${s}px)`;
   b.gridTemplateRows = `${top(s)}px repeat(${n},${s}px)`;
+  $('wrap').style.maxWidth = w + 'px';
+  $('wrap').style.maxHeight = on ? Math.max(200, height()) + 'px' : '';
+}
+
+// 완성 화면과 푸는 화면 전환
+function showWon() {
+  $('tools').hidden = $('opts').hidden = $('info').hidden = won;
+  $('won').hidden = !won;
+  $('board').classList.toggle('done', won);
+  if (!won) return;
+  $('won-name').textContent = P.name;
+  const next = all[all.indexOf(P) + 1];
+  $('next').textContent = next ? '다음 퍼즐' : '목록으로';
+  $('next').onclick = () => { location.hash = next ? next.id : 'home'; };
 }
 
 const lineOk = (l, state = cells) => Logic.runs(Logic.lineCells(n, l).map(i => state[i])).join() === clues[l].join();
 
+function markAuto() {
+  autoX = Array(n * n).fill(false);
+  for (let l = 0; l < 2 * n; l++) if ((save.auto || !clues[l].length) && lineOk(l))
+    for (const i of Logic.lineCells(n, l)) autoX[i] = true;
+}
+// 화면에 보이는 상태: 직접 표시한 것 + 자동 ✕
+const view = () => cells.map((c, i) => c || (autoX[i] ? 2 : 0));
+
+// 확대했을 때 전체 모습과 지금 보는 위치를 알려 주는 작은 지도
+function drawMap() {
+  const cv = $('map');
+  if (cv.hidden) return;
+  const k = 8, g = cv.getContext('2d'), css = getComputedStyle(cv), w = $('wrap'), c = $('board').firstElementChild;
+  cv.width = cv.height = n * k;
+  g.fillStyle = css.color;
+  cells.forEach((v, i) => { if (v === 1) g.fillRect(i % n * k, Math.floor(i / n) * k, k, k); });
+  const s = els[0].offsetWidth;
+  g.strokeStyle = css.borderTopColor; g.lineWidth = 5;
+  g.strokeRect(w.scrollLeft / s * k + 2.5, w.scrollTop / s * k + 2.5,
+    Math.min(n, (w.clientWidth - c.offsetWidth) / s) * k - 5, Math.min(n, (w.clientHeight - c.offsetHeight) / s) * k - 5);
+}
+
 function paintAll() {
+  const v = view();
+  drawMap();
   els.forEach((e, i) => {
-    e.dataset.v = cells[i];
+    e.dataset.v = v[i];
     e.classList.toggle('cur', i === cur && !won);
-    e.setAttribute('aria-label', `${Math.floor(i / n) + 1}행 ${i % n + 1}열 ${['모름', '칠함', '비움'][cells[i]]}`);
+    e.setAttribute('aria-label', `${Math.floor(i / n) + 1}행 ${i % n + 1}열 ${['모름', '칠함', '비움'][v[i]]}`);
   });
   clueEls.forEach((e, l) => {
     e.classList.toggle('ok', lineOk(l));
@@ -196,19 +261,17 @@ function persist() {
   store();
 }
 
-// 한 번의 조작을 확정: 자동 ✕, 되돌리기 기록, 완성 확인
+// 한 번의 조작을 확정: 되돌리기 기록, 완성 확인
 function commit(before, touched) {
   if (before.every((c, i) => c === cells[i])) return;
   const lines = new Set([...touched].flatMap(i => [Math.floor(i / n), n + i % n]));
   const finished = [...lines].some(l => lineOk(l) && !lineOk(l, before));
-  if (save.auto) {
-    for (const l of lines) if (lineOk(l)) for (const i of Logic.lineCells(n, l)) if (!cells[i]) cells[i] = 2;
-  }
   undo.push(before); redo = [];
   after();
   if (finished && !won) Sound.line();
 }
 function after() {
+  markAuto();
   if (clues.every((_, l) => lineOk(l))) return win();
   paintAll(); persist();
 }
@@ -219,16 +282,12 @@ function win() {
   save.done[P.id] = first ? secs : Math.min(best, secs);
   delete save.play[P.id];
   store(); clearMarks(); paintAll(); setTool(1);
-  if (big) { big = false; layout(); }
-  $('board').classList.add('done');
+  showWon();
+  layout();
   Sound.win();
-  $('tools').hidden = true; $('won').hidden = false; say('');
-  $('won-name').textContent = P.name;
+  say('');
   $('won-text').textContent = `${clock(secs)} 만에 완성했어요.` + (first ? '' : secs < best ? ' 최고 기록이에요!' : ` 최고 기록 ${clock(best)}`);
   $('won').scrollIntoView({ block: 'nearest' });
-  const next = all[all.indexOf(P) + 1];
-  $('next').textContent = next ? '다음 퍼즐' : '목록으로';
-  $('next').onclick = () => { location.hash = next ? next.id : 'home'; };
 }
 
 // ---------- 마우스와 터치: 끌면 가로나 세로 한 방향으로 이어서 칠함 ----------
@@ -236,53 +295,97 @@ const cellAt = e => {
   const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.cell');
   return t ? +t.dataset.i : -1;
 };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// 판 밖으로 나가도 가장 가까운 칸으로 계산해서, 빠르게 끌어도 끊기지 않게 함
+function nearest(e) {
+  const w = $('wrap').getBoundingClientRect(), c = $('board').firstElementChild, z = els[0].getBoundingClientRect();
+  const x = clamp(e.clientX, w.left + c.offsetWidth + 1, w.right - 1), y = clamp(e.clientY, w.top + c.offsetHeight + 1, w.bottom - 1);
+  return [clamp(Math.floor((x - z.left) / z.width), 0, n - 1), clamp(Math.floor((y - z.top) / z.height), 0, n - 1)];
+}
+const fingers = new Map();
+let pan = false;
+
 $('board').addEventListener('pointerdown', e => {
-  if (won || stroke || tool === 0 || e.button === 1) return;
+  $('board').classList.remove('kb');
+  if (won) return;
+  if (e.pointerType === 'touch' && tool !== 0) {
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    // 두 번째 손가락이 닿으면 칠하던 것을 취소하고 화면을 옮김
+    if (fingers.size > 1) {
+      if (stroke) { cells = stroke.before; stroke = null; paintAll(); }
+      pan = true;
+      return;
+    }
+  }
+  if (stroke || pan || tool === 0 || e.button === 1) return;
   const i = cellAt(e);
   if (i < 0) return;
   e.preventDefault();
   $('board').focus({ preventScroll: true });
-  const want = e.button === 2 || e.ctrlKey ? 2 : tool;
+  const want = e.button === 2 || e.ctrlKey ? 2 : tool, seen = view();
   clearMarks(); say('');
-  stroke = { id: e.pointerId, from: i, last: i, axis: 0, value: cells[i] === want ? 0 : want, base: cells[i], before: [...cells], touched: new Set() };
+  stroke = { id: e.pointerId, from: i, last: -1, axis: 0, value: seen[i] === want ? 0 : want, base: seen[i], seen, before: [...cells], touched: new Set(), count: 0 };
   try { $('board').setPointerCapture(e.pointerId); } catch {}
-  apply(i);
+  extend(i);
 });
-function apply(i) {
-  // 시작 칸과 같은 상태인 칸만 바꿔서, 이미 표시한 칸을 실수로 덮지 않게 함
-  if (stroke.before[i] === stroke.base) {
-    if (cells[i] !== stroke.value) Sound.cell(stroke.value, stroke.touched.size);
-    cells[i] = stroke.value; stroke.touched.add(i);
+// 시작 칸부터 i 까지 칠함. 매번 처음 상태에서 다시 계산하므로 되돌아오면 줄어듦
+function extend(i) {
+  if (i === stroke.last) return;
+  stroke.last = i;
+  cells = [...stroke.before];
+  stroke.touched.clear();
+  const step = Math.sign(i - stroke.from) * (stroke.axis || 1);
+  let count = 0;
+  for (let j = stroke.from; ; j += step) {
+    // 시작 칸과 같은 상태인 칸만 바꿔서, 이미 표시한 칸을 실수로 덮지 않게 함
+    if (stroke.seen[j] === stroke.base && cells[j] !== stroke.value) { cells[j] = stroke.value; stroke.touched.add(j); count++; }
+    if (j === i) break;
   }
+  if (count > stroke.count) Sound.cell(stroke.value, count - 1);
+  stroke.count = count;
   cur = i;
   paintAll();
 }
 $('board').addEventListener('pointermove', e => {
+  if (pan && fingers.has(e.pointerId)) {
+    const [x, y] = fingers.get(e.pointerId);
+    $('wrap').scrollBy((x - e.clientX) / fingers.size, (y - e.clientY) / fingers.size);
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    return;
+  }
   if (!stroke || e.pointerId !== stroke.id) {
     if (!stroke && e.pointerType === 'mouse' && !won) { const i = cellAt(e); if (i !== cur && i >= 0) { cur = i; paintAll(); } }
     return;
   }
-  let i = cellAt(e);
-  if (i < 0 || i === stroke.last) return;
-  const x0 = stroke.from % n, y0 = Math.floor(stroke.from / n), x = i % n, y = Math.floor(i / n);
-  if (!stroke.axis) stroke.axis = Math.abs(x - x0) >= Math.abs(y - y0) ? 1 : n;
-  i = stroke.axis === 1 ? y0 * n + x : y * n + x0;
-  const step = Math.sign(i - stroke.last) * stroke.axis;
-  while (stroke.last !== i) { stroke.last += step; apply(stroke.last); }
+  const [x, y] = nearest(e), x0 = stroke.from % n, y0 = Math.floor(stroke.from / n);
+  if (x === x0 && y === y0) stroke.axis = 0;
+  else if (!stroke.axis) stroke.axis = Math.abs(x - x0) >= Math.abs(y - y0) ? 1 : n;
+  extend(stroke.axis === n ? y * n + x0 : y0 * n + (stroke.axis ? x : x0));
 });
 function endStroke(e) {
+  fingers.delete(e.pointerId);
+  if (!fingers.size) pan = false;
   if (!stroke || e.pointerId !== stroke.id) return;
   const s = stroke;
   stroke = null;
   commit(s.before, s.touched);
 }
-$('board').addEventListener('pointerup', endStroke);
-$('board').addEventListener('pointercancel', endStroke);
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, endStroke);
+
+// 작은 지도를 누르거나 끌면 그 위치로 이동
+for (const ev of ['pointerdown', 'pointermove']) $('map').addEventListener(ev, e => {
+  if (ev === 'pointerdown') $('map').setPointerCapture(e.pointerId);
+  else if (!$('map').hasPointerCapture(e.pointerId)) return;
+  const r = $('map').getBoundingClientRect(), w = $('wrap'), c = $('board').firstElementChild, s = els[0].offsetWidth * n;
+  w.scrollTo((e.clientX - r.left) / r.width * s - (w.clientWidth - c.offsetWidth) / 2, (e.clientY - r.top) / r.height * s - (w.clientHeight - c.offsetHeight) / 2);
+});
+$('wrap').addEventListener('scroll', drawMap);
 $('board').addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- 키보드 ----------
 $('board').addEventListener('keydown', e => {
   if (won || stroke || e.ctrlKey || e.metaKey) return;
+  $('board').classList.add('kb');
   const k = e.key.toLowerCase();
   const move = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (move) {
@@ -293,7 +396,7 @@ $('board').addEventListener('keydown', e => {
   } else if ((k === ' ' || k === 'enter' || k === 'x' || e.code === 'KeyX') && cur >= 0) {
     const want = k === ' ' || k === 'enter' ? 1 : 2, before = [...cells];
     clearMarks(); say('');
-    cells[cur] = cells[cur] === want ? 0 : want;
+    cells[cur] = view()[cur] === want ? 0 : want;
     Sound.cell(cells[cur]);
     commit(before, new Set([cur]));
   } else return;
@@ -323,9 +426,10 @@ function hint() {
     i = bad[0];
     text = '이 칸은 틀렸어요. 바로잡았습니다.';
   } else {
+    const seen = view();
     let best = null;
     for (let l = 0; l < 2 * n; l++) {
-      const ids = Logic.lineCells(n, l), now = ids.map(j => cells[j]);
+      const ids = Logic.lineCells(n, l), now = ids.map(j => seen[j]);
       const next = Logic.solveLine(now, clues[l]);
       const fresh = ids.filter((_, k) => !now[k] && next[k]);
       const fill = fresh.filter(j => P.solution[j]);
@@ -355,7 +459,7 @@ $('check').onclick = () => {
   if (bad.length) Sound.wrong(); else Sound.good();
   say(bad.length ? `틀린 칸이 ${bad.length}개 있어요.` : '지금까지 틀린 칸이 없어요.');
 };
-$('zoom').onclick = () => { big = !big; layout(); if (big && cur >= 0) els[cur].scrollIntoView({ block: 'center', inline: 'center' }); };
+$('zoom').onclick = () => { save.big = big = !big; store(); layout(); if (big && cur >= 0) els[cur].scrollIntoView({ block: 'center', inline: 'center' }); };
 $('reset').onclick = () => {
   if (!cells.some(Boolean)) return;
   clearMarks(); undo.push(cells); redo = [];
@@ -363,13 +467,13 @@ $('reset').onclick = () => {
   after();
   say('모두 지웠어요. 되돌리기로 복구할 수 있어요.');
 };
-$('again').onclick = () => open(P);
+$('again').onclick = () => open(P, true);
 for (const box of [$('sound'), $('sound-home')]) {
   box.checked = save.sound;
   box.onchange = () => { save.sound = $('sound').checked = $('sound-home').checked = box.checked; store(); };
 }
 $('auto').checked = save.auto;
-$('auto').onchange = e => { save.auto = e.target.checked; store(); };
+$('auto').onchange = e => { save.auto = e.target.checked; store(); markAuto(); paintAll(); };
 document.querySelectorAll('[data-tool]').forEach(b => { b.onclick = () => setTool(+b.dataset.tool); });
 
 // ---------- 시간과 화면 전환 ----------
@@ -392,6 +496,6 @@ function route() {
   if (!p && from) $('p-' + from.id)?.scrollIntoView({ block: 'center' });
 }
 addEventListener('hashchange', route);
-addEventListener('resize', layout);
+addEventListener('resize', () => { layout(); drawMap(); });
 route();
 }
