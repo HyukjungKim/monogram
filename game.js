@@ -7,15 +7,13 @@ const KEY = 'nonogram-v1';
 const newRun = () => ({ hint: 0, hintX: 0, check: 0, wrong: 0, undo: 0, reset: 0, stroke: 0, x: 0, nap: 0, random: 0 });
 
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
-let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true, zoom: {}, trophies: {}, stats: { wins: {}, random: 0, day: '', today: 0, streak: 0, best: 0 } };
+let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true, trophies: {}, stats: { wins: {}, random: 0, day: '', today: 0, streak: 0, best: 0 } };
 try {
   const raw = JSON.parse(localStorage.getItem(KEY)) || {};
   const num = v => Number.isFinite(v) ? v : 0, S = raw.stats || {};
   save = { ...save, ...raw, done: {}, play: {}, trophies: {}, stats: { wins: {}, random: num(S.random), day: String(S.day || ''), today: num(S.today), streak: num(S.streak), best: num(S.best) } };
   for (const t of TROPHIES) if (typeof raw.trophies?.[t.id] === 'string') save.trophies[t.id] = raw.trophies[t.id];
-  save.zoom = {};
-  for (const l of LEVELS) if (typeof raw.zoom?.[l.size] === 'boolean') save.zoom[l.size] = raw.zoom[l.size];
-  delete save.big; // 난이도 구분 없이 저장하던 예전 설정
+  delete save.big; delete save.zoom; // 확대 여부를 저장하던 예전 설정
   // 형식이 맞는 기록만 받아들임. 일부가 깨져도 게임은 열려야 함
   for (const p of all) {
     const d = raw.done?.[p.id], s = raw.play?.[p.id];
@@ -139,11 +137,11 @@ const WIDE = matchMedia('(orientation:landscape) and (min-width:640px)'), TOUCH 
 // autoX: 완성한 줄의 빈칸에 보여 줄 ✕. cells 에 저장하지 않으므로 칠을 지우면 함께 사라짐
 let P = null, n = 0, clues = [], cells = [], autoX = [], els = [], clueEls = [];
 let run = newRun(), lastInput = 0, fromRandom = false;
-let undo = [], redo = [], secs = 0, won = false, tool = 1, big = null, cur = -1, stroke = null;
+let undo = [], redo = [], secs = 0, won = false, tool = 1, big = false, cur = -1, stroke = null;
 
 // 이미 푼 퍼즐은 완성 그림을 보여 주고, replay 면 빈 판에서 다시 시작
 function open(p, replay = false) {
-  P = p; n = p.size; won = false; big = null; cur = -1; stroke = null; undo = []; redo = [];
+  P = p; n = p.size; won = false; big = false; cur = -1; stroke = null; undo = []; redo = [];
   clues = Logic.clues(p.solution, n);
   const s = save.play[p.id];
   cells = s ? [...s.c].map(Number) : Array(n * n).fill(0);
@@ -181,32 +179,33 @@ function build() {
 }
 
 // 화면 너비와 높이에 맞춰 칸 크기 계산. 판과 도구가 한 화면에 들어오게 함
+const pen = document.createElement('canvas').getContext('2d');
 function layout() {
   if (!P) return;
-  const rowLen = Math.max(...clues.slice(0, n).map(c => c.join(' ').length));
+  // 가로 숫자 줄의 실제 폭 (글자 크기 1 기준). 숫자 사이 간격 .65em 은 style.css 의 .clue 와 같은 값
+  pen.font = '100px Jua, sans-serif';
+  const rowLen = Math.max(...clues.slice(0, n).map(c => (c.length ? c : [0]).reduce((a, x) => a + pen.measureText(x).width / 100, 0) + Math.max(0, c.length - 1) * .65));
   const colLen = Math.max(...clues.slice(n).map(c => c.length));
   const pad = parseFloat(getComputedStyle($('play')).paddingLeft), wide = WIDE.matches;
   const room = $('play').clientWidth - 2 * pad;
   const w = wide ? room - Math.min(300, room * .42) - 24 : room;
   // 숫자가 긴 퍼즐은 글자를 줄여서 칸이 보일 자리를 남김
-  const font = s => Math.max(s < 30 ? 10 : 13, Math.min(20, s * .58, (w * .26 - 12) / (rowLen * .55)));
-  const side = s => Math.ceil(rowLen * font(s) * .55 + 12), top = s => Math.ceil(colLen * font(s) * 1.08 + 10);
+  const font = s => Math.max(s < 30 ? 10 : 13, Math.min(20, s * .58, (w * .26 - 12) / rowLen));
+  const side = s => Math.ceil(rowLen * font(s) + 12), top = s => Math.ceil(colLen * font(s) * 1.08 + 10);
   const head = $('wrap').getBoundingClientRect().top + scrollY;
   const height = () => innerHeight - head - (wide ? 12 : $('info').offsetHeight + $('tools').offsetHeight + (won ? 180 : 38));
   const biggest = () => {
     let s = 72;
-    while (s > 12 && (side(s) + s * n > w || top(s) + s * n > height())) s--;
+    while (s > 10 && (side(s) + s * n > w || top(s) + s * n > height())) s--;
     return s;
   };
   $('t-move').hidden = $('map').hidden = true;
   let s = biggest();
   const small = s < (TOUCH.matches ? 40 : 26) && !won;
   $('zoom').hidden = !small;
-  // 손가락으로 누르기 어려운 크기면 처음부터 확대. 직접 고른 적이 있으면 그 선택을 따름
-  if (big === null) big = save.zoom[n] ?? (TOUCH.matches && s < 30);
   const on = big && small;
   if (on) s = 44; // 손가락으로 누르기 편한 크기
-  $('zoom').textContent = on ? '전체 보기' : '확대';
+  $('zoom').textContent = on ? '전체 보기' : '확대 보기';
   $('t-move').hidden = $('map').hidden = !on;
   if (!on && tool === 0) setTool(1);
   const b = $('board').style;
@@ -524,7 +523,7 @@ $('check').onclick = () => {
   if (bad.length) Sound.wrong(); else Sound.good();
   say(bad.length ? `틀린 칸이 ${bad.length}개 있어요.` : '지금까지 틀린 칸이 없어요.');
 };
-$('zoom').onclick = () => { save.zoom[n] = big = !big; store(); layout(); moveTip(); if (big && cur >= 0) showCell(cur); };
+$('zoom').onclick = () => { big = !big; layout(); moveTip(); if (big && cur >= 0) showCell(cur); };
 $('reset').onclick = () => {
   if (!cells.some(Boolean)) return;
   clearMarks(); undo.push(cells); redo = [];
@@ -627,5 +626,7 @@ addEventListener('hashchange', route);
 // 트로피가 생기기 전에 쌓은 기록도 인정
 giveTrophies(null, 600);
 addEventListener('resize', () => { layout(); drawMap(); });
+// 글꼴이 늦게 오면 숫자 폭이 달라지므로 다시 맞춤
+document.fonts?.addEventListener?.('loadingdone', () => { layout(); drawMap(); });
 route();
 }
