@@ -7,12 +7,15 @@ const KEY = 'nonogram-v1';
 const newRun = () => ({ hint: 0, hintX: 0, check: 0, wrong: 0, undo: 0, reset: 0, stroke: 0, x: 0, nap: 0, random: 0 });
 
 // ---------- 저장: done[id]=최고 기록(초), play[id]={c:칸 상태, t:초} ----------
-let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true, trophies: {}, stats: { wins: {}, random: 0, day: '', today: 0, streak: 0, best: 0 } };
+let save = { done: {}, play: {}, auto: true, last: null, level: 'easy', todo: false, sound: true, zoom: {}, trophies: {}, stats: { wins: {}, random: 0, day: '', today: 0, streak: 0, best: 0 } };
 try {
   const raw = JSON.parse(localStorage.getItem(KEY)) || {};
   const num = v => Number.isFinite(v) ? v : 0, S = raw.stats || {};
   save = { ...save, ...raw, done: {}, play: {}, trophies: {}, stats: { wins: {}, random: num(S.random), day: String(S.day || ''), today: num(S.today), streak: num(S.streak), best: num(S.best) } };
   for (const t of TROPHIES) if (typeof raw.trophies?.[t.id] === 'string') save.trophies[t.id] = raw.trophies[t.id];
+  save.zoom = {};
+  for (const l of LEVELS) if (typeof raw.zoom?.[l.size] === 'boolean') save.zoom[l.size] = raw.zoom[l.size];
+  delete save.big; // 난이도 구분 없이 저장하던 예전 설정
   // 형식이 맞는 기록만 받아들임. 일부가 깨져도 게임은 열려야 함
   for (const p of all) {
     const d = raw.done?.[p.id], s = raw.play?.[p.id];
@@ -155,7 +158,7 @@ function open(p, replay = false) {
   $('time').textContent = clock(secs);
   won = !s && !replay && solved(p);
   say('');
-  build(); setTool(1); showWon(); markAuto(); layout(); paintAll();
+  build(); setTool(1); showWon(); markAuto(); layout(); paintAll(); moveTip();
   if (won) {
     $('won-text').textContent = `최고 기록 ${clock(save.done[p.id])}`;
     $('time').textContent = '';
@@ -185,23 +188,24 @@ function layout() {
   const pad = parseFloat(getComputedStyle($('play')).paddingLeft), wide = WIDE.matches;
   const room = $('play').clientWidth - 2 * pad;
   const w = wide ? room - Math.min(300, room * .42) - 24 : room;
-  const font = s => Math.max(10, Math.min(20, s * .58));
-  const side = s => Math.ceil(rowLen * font(s) * .55 + 16), top = s => Math.ceil(colLen * font(s) * 1.08 + 10);
+  // 숫자가 긴 퍼즐은 글자를 줄여서 칸이 보일 자리를 남김
+  const font = s => Math.max(s < 30 ? 10 : 13, Math.min(20, s * .58, (w * .26 - 12) / (rowLen * .55)));
+  const side = s => Math.ceil(rowLen * font(s) * .55 + 12), top = s => Math.ceil(colLen * font(s) * 1.08 + 10);
   const head = $('wrap').getBoundingClientRect().top + scrollY;
   const height = () => innerHeight - head - (wide ? 12 : $('info').offsetHeight + $('tools').offsetHeight + (won ? 180 : 38));
   const biggest = () => {
-    let s = 56;
+    let s = 72;
     while (s > 12 && (side(s) + s * n > w || top(s) + s * n > height())) s--;
     return s;
   };
   $('t-move').hidden = $('map').hidden = true;
   let s = biggest();
-  const small = s < 26 && !won;
+  const small = s < (TOUCH.matches ? 40 : 26) && !won;
   $('zoom').hidden = !small;
   // 손가락으로 누르기 어려운 크기면 처음부터 확대. 직접 고른 적이 있으면 그 선택을 따름
-  if (big === null) big = save.big ?? (TOUCH.matches && s < 18);
+  if (big === null) big = save.zoom[n] ?? (TOUCH.matches && s < 30);
   const on = big && small;
-  if (on) s = 30;
+  if (on) s = 44; // 손가락으로 누르기 편한 크기
   $('zoom').textContent = on ? '전체 보기' : '확대';
   $('t-move').hidden = $('map').hidden = !on;
   if (!on && tool === 0) setTool(1);
@@ -269,6 +273,7 @@ function paintAll() {
 }
 
 function say(t) { $('msg').textContent = t; }
+const moveTip = () => say($('map').hidden ? '' : '두 손가락이나 지도로 옮겨요');
 function clearMarks() { els.forEach(e => e.classList.remove('bad', 'tip')); }
 function setTool(t) {
   tool = t;
@@ -384,11 +389,31 @@ $('board').addEventListener('pointermove', e => {
     if (!stroke && e.pointerType === 'mouse' && !won) { const i = cellAt(e); if (i !== cur && i >= 0) { cur = i; paintAll(); } }
     return;
   }
-  const [x, y] = nearest(e), x0 = stroke.from % n, y0 = Math.floor(stroke.from / n);
+  stroke.at = { clientX: e.clientX, clientY: e.clientY };
+  follow();
+  if (!stroke.timer && !$('map').hidden) stroke.timer = requestAnimationFrame(t => edge(stroke, t, t));
+});
+function follow() {
+  const [x, y] = nearest(stroke.at), x0 = stroke.from % n, y0 = Math.floor(stroke.from / n);
   if (x === x0 && y === y0) stroke.axis = 0;
   else if (!stroke.axis) stroke.axis = Math.abs(x - x0) >= Math.abs(y - y0) ? 1 : n;
   extend(stroke.axis === n ? y * n + x0 : y0 * n + (stroke.axis ? x : x0));
-});
+}
+// 확대한 판에서 칠하다가 가장자리에 닿으면 그쪽으로 판을 밀어, 긴 줄도 한 번에 칠하게 함
+function edge(s, now, last) {
+  if (stroke !== s) return;
+  const w = $('wrap'), r = w.getBoundingClientRect(), c = $('board').firstElementChild, down = s.axis === n;
+  const at = down ? s.at.clientY : s.at.clientX, lo = down ? r.top + c.offsetHeight : r.left + c.offsetWidth, hi = down ? r.bottom : r.right;
+  const go = s.axis ? clamp((at - hi + 30) / 30, 0, 1) - clamp((lo + 30 - at) / 30, 0, 1) : 0;
+  // 시작한 쪽에서 멀어지는 방향으로만
+  if (go && Math.sign(go) === Math.sign(s.last - s.from)) {
+    s.rest = (s.rest || 0) + Math.sign(go) * (110 + 200 * Math.abs(go)) * Math.min(now - last, 50) / 1000;
+    const px = Math.trunc(s.rest);
+    s.rest -= px;
+    if (px) { w.scrollBy(down ? 0 : px, down ? px : 0); follow(); }
+  }
+  requestAnimationFrame(t => edge(s, t, now));
+}
 function endStroke(e) {
   fingers.delete(e.pointerId);
   if (!fingers.size) pan = false;
@@ -407,6 +432,11 @@ for (const ev of ['pointerdown', 'pointermove']) $('map').addEventListener(ev, e
   const r = $('map').getBoundingClientRect(), w = $('wrap'), c = $('board').firstElementChild, s = els[0].offsetWidth * n;
   w.scrollTo((e.clientX - r.left) / r.width * s - (w.clientWidth - c.offsetWidth) / 2, (e.clientY - r.top) / r.height * s - (w.clientHeight - c.offsetHeight) / 2);
 });
+// 확대한 판에서 칸 i 가 가운데 오게 함. 페이지는 그대로 두고 판만 움직임
+function showCell(i) {
+  const w = $('wrap'), c = $('board').firstElementChild, s = els[0].offsetWidth;
+  w.scrollTo((i % n + .5) * s - (w.clientWidth - c.offsetWidth) / 2, (Math.floor(i / n) + .5) * s - (w.clientHeight - c.offsetHeight) / 2);
+}
 $('wrap').addEventListener('scroll', drawMap);
 $('board').addEventListener('contextmenu', e => e.preventDefault());
 
@@ -420,7 +450,7 @@ $('board').addEventListener('keydown', e => {
     if (cur < 0) cur = 0;
     else cur = Math.max(0, Math.min(n - 1, Math.floor(cur / n) + move[1])) * n + Math.max(0, Math.min(n - 1, cur % n + move[0]));
     paintAll();
-    if (big) els[cur].scrollIntoView({ block: 'center', inline: 'center' });
+    if (big) showCell(cur);
   } else if ((k === ' ' || k === 'enter' || k === 'x' || e.code === 'KeyX') && cur >= 0) {
     const want = k === ' ' || k === 'enter' ? 1 : 2, before = [...cells];
     clearMarks(); say('');
@@ -476,7 +506,7 @@ function hint() {
   cur = i;
   say(text);
   els[i].classList.add('tip');
-  if (big) els[i].scrollIntoView({ block: 'center', inline: 'center' });
+  if (big) showCell(i);
   commit(before, new Set([i]));
 }
 
@@ -494,7 +524,7 @@ $('check').onclick = () => {
   if (bad.length) Sound.wrong(); else Sound.good();
   say(bad.length ? `틀린 칸이 ${bad.length}개 있어요.` : '지금까지 틀린 칸이 없어요.');
 };
-$('zoom').onclick = () => { save.big = big = !big; store(); layout(); if (big && cur >= 0) els[cur].scrollIntoView({ block: 'center', inline: 'center' }); };
+$('zoom').onclick = () => { save.zoom[n] = big = !big; store(); layout(); moveTip(); if (big && cur >= 0) showCell(cur); };
 $('reset').onclick = () => {
   if (!cells.some(Boolean)) return;
   clearMarks(); undo.push(cells); redo = [];
